@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>regexpel — describe by example, get the regex</title>
+<meta name="description" content="Give a few strings that should match and a few that shouldn't. regexpel writes the regex, explains it in plain English, and shows a live test grid so you can see it's right. No build, no account." />
+<style>
+  :root { --bg:#0d0f12; --panel:#151821; --line:#232838; --text:#e7ecf3; --muted:#8b95a7; --accent:#34d399; --bad:#f87171; --warn:#fbbf24; --code:#0a0c10; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font:15px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { max-width:880px; margin:0 auto; padding:40px 22px 80px; }
+  h1 { font-size:30px; letter-spacing:-.02em; } h1 b { color:var(--accent); }
+  header p { color:var(--muted); margin-top:8px; max-width:580px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:22px; }
+  label.cap { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); display:block; margin-bottom:6px; }
+  label.cap.no { color:var(--bad); } label.cap.yes { color:var(--accent); }
+  textarea { width:100%; min-height:120px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:11px 12px; font-family:ui-monospace,Menlo,monospace; font-size:13px; resize:vertical; }
+  .out { background:var(--code); border:1px solid var(--line); border-radius:14px; padding:16px; margin-top:18px; }
+  .rx { font-family:ui-monospace,Menlo,monospace; font-size:18px; color:var(--accent); word-break:break-all; display:flex; align-items:center; gap:10px; }
+  .rx code { flex:1; } .copy { font:inherit; font-size:12px; font-weight:700; border:1px solid var(--line); background:var(--panel); color:var(--text); padding:6px 10px; border-radius:8px; cursor:pointer; }
+  .flags { display:flex; gap:16px; margin-top:12px; color:var(--muted); font-size:13px; }
+  .flags label { display:flex; gap:6px; align-items:center; cursor:pointer; }
+  .score { margin-top:12px; font-size:14px; } .score b { color:var(--text); }
+  .score.ok b { color:var(--accent); } .score.bad b { color:var(--warn); }
+  .tests { margin-top:14px; display:flex; flex-direction:column; gap:5px; }
+  .t { display:flex; align-items:center; gap:10px; font-family:ui-monospace,Menlo,monospace; font-size:13px; padding:6px 10px; border-radius:8px; background:var(--panel); }
+  .t .v { width:18px; text-align:center; } .t.pass .v{color:var(--accent);} .t.fail .v{color:var(--bad);}
+  .t .s { flex:1; } .t .exp { color:var(--muted); font-size:11px; }
+  .t.fail { outline:1px solid #5e2424; }
+  .explain { margin-top:16px; color:var(--muted); font-size:13.5px; }
+  .explain b { color:var(--text); }
+  .tryrow { display:flex; gap:8px; margin-top:16px; align-items:center; }
+  .tryrow input { flex:1; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:9px; padding:9px 11px; font-family:ui-monospace,Menlo,monospace; }
+  .pill { font-size:12px; font-weight:700; padding:5px 10px; border-radius:999px; }
+  .pill.m { color:var(--accent); background:#0e2a20; } .pill.n { color:var(--bad); background:#2a1414; }
+  footer { margin-top:40px; color:var(--muted); font-size:13px; } footer a{ color:var(--accent); }
+  @media(max-width:680px){ .grid2{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>regex<b>pel</b></h1>
+    <p>Describe what you want by example. Put a few strings that <b>should match</b> and a few that <b>shouldn't</b>. regexpel writes the regex, explains it, and shows a live test grid so you can see it's actually right. No build, no account, all in your browser.</p>
+  </header>
+
+  <div class="grid2">
+    <div><label class="cap yes">should match (one per line)</label><textarea id="pos">2026-06-27
+1999-01-01
+2030-12-31</textarea></div>
+    <div><label class="cap no">should NOT match (one per line)</label><textarea id="neg">2026/6/7
+hello
+26-6-7</textarea></div>
+  </div>
+
+  <div class="out">
+    <div class="rx"><code id="rx">—</code><button class="copy" id="copy">Copy</button></div>
+    <div class="flags">
+      <label><input type="checkbox" id="anchor" checked> anchor (^…$)</label>
+      <label><input type="checkbox" id="ic"> ignore case</label>
+    </div>
+    <div class="score" id="score"></div>
+    <div class="tests" id="tests"></div>
+    <div class="explain" id="explain"></div>
+    <div class="tryrow"><input id="try" placeholder="try your own string…"><span class="pill" id="trypill" style="display:none"></span></div>
+  </div>
+
+  <footer>regexpel · MIT · best-effort generator, transparent test grid · <a href="https://github.com/ryanda9910/regexpel">github.com/ryanda9910/regexpel</a></footer>
+</div>
+
+<script>
+const esc = c => /[.*+?^${}()|[\]\\/]/.test(c) ? '\\'+c : c;
+const cls = c => /[0-9]/.test(c)?'d' : /[a-z]/.test(c)?'l' : /[A-Z]/.test(c)?'u' : /\s/.test(c)?'s' : 'x';
+// a string -> run-length shape of class atoms (literals kept by char)
+function shape(str){
+  const out=[];
+  for(const ch of str){ const k=cls(ch); const key=k==='x'?'x:'+ch:k;
+    const last=out[out.length-1];
+    if(last && last.key===key) last.n++;
+    else out.push({key,k,ch,n:1});
+  }
+  return out;
+}
+const sig = sh => sh.map(r=>r.key).join(',');           // structure signature
+const atomRx = (r,min,max,ic) => {
+  let base = r.k==='d'?'\\d' : r.k==='s'?'\\s'
+    : r.k==='l'?(ic?'[a-z]':'[a-z]') : r.k==='u'?(ic?'[A-Z]':'[A-Z]') : esc(r.ch);
+  const q = min===1&&max===1?'' : min===max?`{${min}}` : `{${min},${max}}`;
+  return base+q;
+};
+// merge a group of same-signature shapes into one sub-regex
+function mergeGroup(shapes,ic){
+  const len=shapes[0].length; let s='';
+  for(let i=0;i<len;i++){ let mn=1e9,mx=0; for(const sh of shapes){ mn=Math.min(mn,sh[i].n); mx=Math.max(mx,sh[i].n); } s+=atomRx(shapes[0][i],mn,mx,ic); }
+  return s;
+}
+function generate(pos,neg,opts){
+  pos=pos.filter(x=>x.length); if(!pos.length) return {src:'',re:null};
+  const groups={};
+  for(const p of pos){ const sh=shape(p); (groups[sig(sh)]=groups[sig(sh)]||[]).push(sh); }
+  let parts=Object.values(groups).map(g=>mergeGroup(g,opts.ic));
+  parts=[...new Set(parts)];
+  let src=parts.length>1?'(?:'+parts.join('|')+')':parts[0];
+  if(opts.anchor) src='^'+src+'$';
+  let re; try{ re=new RegExp(src, opts.ic?'i':''); }catch{ re=null; }
+  return {src,re};
+}
+// plain-English for one group's shape
+function explainShape(sh){
+  const word={d:'digit',l:'lowercase letter',u:'uppercase letter',s:'whitespace'};
+  return sh.map(r=>{
+    const noun=r.k==='x'?`the character "${r.ch}"`:word[r.k]+(r.n>1?'s':'');
+    return r.n>1?`${r.n} ${noun}`:`${r.k==='x'?'':'a '}${noun}`;
+  }).join(', then ');
+}
+
+const $=s=>document.querySelector(s);
+function run(){
+  const pos=$('#pos').value.split('\n'), neg=$('#neg').value.split('\n');
+  const opts={anchor:$('#anchor').checked, ic:$('#ic').checked};
+  const {src,re}=generate(pos,neg,opts);
+  $('#rx').textContent = src? '/'+src+'/'+(opts.ic?'i':'') : '—';
+  const tests=$('#tests'); tests.innerHTML='';
+  let good=0,total=0;
+  const add=(s,want)=>{ if(!s.length)return; total++; const m=re?re.test(s):false; const correct=(m===want); if(correct)good++;
+    const el=document.createElement('div'); el.className='t '+(correct?'pass':'fail');
+    el.innerHTML=`<span class="v">${correct?'✓':'✗'}</span><span class="s">${s.replace(/</g,'&lt;')}</span><span class="exp">${want?(m?'matched':'should match, did not'):(m?'should be rejected, matched':'rejected')}</span>`;
+    tests.appendChild(el); };
+  pos.forEach(s=>add(s,true)); neg.forEach(s=>add(s,false));
+  const sc=$('#score'); sc.className='score '+(good===total?'ok':'bad');
+  sc.innerHTML = total?`<b>${good}/${total}</b> examples satisfied${good<total?' — add more examples to refine':''}.`:'';
+  // explanation from the first group
+  const firstSh = pos.filter(x=>x.length).length?shape(pos.find(x=>x.length)):null;
+  $('#explain').innerHTML = firstSh? `<b>In plain English:</b> match ${explainShape(firstSh)}${opts.anchor?', and nothing else (anchored)':''}.` : '';
+  tryIt();
+}
+function tryIt(){
+  const v=$('#try').value, opts={anchor:$('#anchor').checked, ic:$('#ic').checked};
+  const {re}=generate($('#pos').value.split('\n'),[],opts);
+  const pill=$('#trypill');
+  if(!v||!re){ pill.style.display='none'; return; }
+  const m=re.test(v); pill.style.display=''; pill.className='pill '+(m?'m':'n'); pill.textContent=m?'matches':'no match';
+}
+['#pos','#neg'].forEach(s=>$(s).addEventListener('input',run));
+['#anchor','#ic'].forEach(s=>$(s).addEventListener('change',run));
+$('#try').addEventListener('input',tryIt);
+$('#copy').onclick=()=>{ navigator.clipboard?.writeText($('#rx').textContent); $('#copy').textContent='Copied'; setTimeout(()=>$('#copy').textContent='Copy',1200); };
+run();
+</script>
+</body>
+</html>
